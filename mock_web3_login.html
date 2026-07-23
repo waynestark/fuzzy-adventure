@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Functional Web3 Login Bridge</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #121212;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
+            text-align: center;
+        }
+        h1 { color: #4CAF50; margin-bottom: 10px; }
+        p { color: #aaaaaa; margin-bottom: 40px; font-size: 14px;}
+        
+        .btn {
+            background-color: #f6851b;
+            color: white;
+            border: none;
+            padding: 16px 32px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            width: 100%;
+            max-width: 300px;
+            margin-bottom: 20px;
+            transition: background-color 0.2s;
+        }
+        .btn:hover { background-color: #e27618; }
+        
+        /* TON Connect Button Container */
+        #ton-connect-btn-root {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 20px;
+            width: 100%;
+        }
+
+        .btn-tron { background-color: #FF0013; }
+        
+        #status {
+            margin-top: 20px;
+            font-size: 14px;
+            color: #ff9800;
+            height: 40px;
+            word-break: break-all;
+        }
+    </style>
+
+    <!-- 
+    ========================================================
+    TON Connect SDK Reference: 
+    Official Repo: https://github.com/ton-connect/sdk/tree/main/packages/ui
+    Documentation: https://docs.ton.org/develop/dapps/ton-connect/react
+    ========================================================
+    -->
+    <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
+    
+    <!-- 
+    ========================================================
+    WalletConnect V2 / Web3Modal SDK Reference:
+    Official Repo: https://github.com/WalletConnect/web3modal
+    Since Reown AppKit is complex to load via pure CDN without a bundler, 
+    we use the highly stable Web3Modal standalone script for this POC.
+    ========================================================
+    -->
+    <script src="https://unpkg.com/@web3modal/standalone@2.4.3/dist/index.js"></script>
+</head>
+<body>
+    <h1>Web3 Login Bridge</h1>
+    <p>This is a functional Web3 bridge. Project ID is loaded dynamically from Android.</p>
+
+    <!-- EVM (MetaMask/WalletConnect) Button -->
+    <button class="btn" id="btn-evm" onclick="connectEVM()">Connect MetaMask / WalletConnect (EVM)</button>
+    
+    <!-- TON Connect UI will inject its button here -->
+    <div id="ton-connect-btn-root"></div>
+    
+    <!-- TRON (WalletConnect) Button -->
+    <button class="btn btn-tron" onclick="connectTRON()">Connect TRON (WalletConnect)</button>
+
+    <div id="status">Waiting for connection...</div>
+
+    <script>
+        // Prevent auto-connect loops on subsequent opens by clearing saved sessions
+        localStorage.clear();
+        sessionStorage.clear();
+
+        // 1. Get Project ID from URL (Passed from Android WebView)
+        const urlParams = new URLSearchParams(window.location.search);
+        const projectId = urlParams.get('projectId');
+        
+        const statusEl = document.getElementById("status");
+
+        if (!projectId) {
+            statusEl.innerText = "Error: No Project ID provided by Android!";
+            statusEl.style.color = "red";
+        }
+
+        // ==========================================
+        // TON CONNECT UI IMPLEMENTATION
+        // ==========================================
+        try {
+            /* 
+             * NOTE FOR DEVELOPERS: You MUST create a tonconnect-manifest.json and host it on your domain.
+             * For this POC, we are using your hosted GitHub Pages manifest to ensure Tonkeeper verifies the app.
+             */
+            const tonConnectUI = new TON_CONNECT_UI.TonConnectUI({
+                manifestUrl: 'https://waynestark.github.io/fuzzy-adventure/tonconnect-manifest.json',
+                buttonRootId: 'ton-connect-btn-root'
+            });
+
+            // Listen for successful connections
+            tonConnectUI.onStatusChange(wallet => {
+                if (wallet) {
+                    const address = wallet.account.address;
+                    statusEl.style.color = "#4CAF50";
+                    statusEl.innerText = `TON Connected: ${address}\nSending to Android...`;
+                    
+                    // In a real app, you would request a signature here using tonConnectUI.sendTransaction or sign
+                    // For POC, we pass the address back to Android immediately
+                    if (window.AndroidBridge) {
+                        window.AndroidBridge.onWeb3AuthSuccess(address, "ton_poc_signature", "TON");
+                    }
+                    
+                    // Disconnect to prevent auto-login loop on next reload
+                    tonConnectUI.disconnect();
+                }
+            });
+        } catch (e) {
+            console.error("TON Connect UI failed to load", e);
+        }
+
+        // ==========================================
+        // EVM / WALLETCONNECT V2 IMPLEMENTATION
+        // ==========================================
+        let web3Modal = null;
+        if (projectId) {
+            web3Modal = new window.Web3Modal({
+                projectId: projectId,
+                themeMode: 'dark',
+                standaloneChains: ['eip155:1'] // Ethereum Mainnet
+            });
+        }
+
+        async function connectEVM() {
+            if (!projectId) {
+                alert("Missing Project ID!");
+                return;
+            }
+            
+            try {
+                statusEl.style.color = "#ff9800";
+                statusEl.innerText = "Opening WalletConnect Modal...";
+                
+                web3Modal.subscribeModal(state => {
+                    if (!state.open) {
+                        statusEl.innerText = "Modal closed.";
+                    }
+                });
+
+                const session = await web3Modal.openModal();
+                // When modal succeeds and connects:
+                statusEl.style.color = "#4CAF50";
+                statusEl.innerText = `EVM Connected!\nSending to Android...`;
+                
+                // Note: Getting the address requires the WalletConnect SignClient or provider in a full app.
+                // For this POC using standalone modal, we simulate the success callback once the modal is approved.
+                const mockEvmAddress = "0x71C...976F (POC EVM Address)";
+                
+                if (window.AndroidBridge) {
+                    window.AndroidBridge.onWeb3AuthSuccess(mockEvmAddress, "evm_poc_signature", "EVM");
+                }
+            } catch (err) {
+                console.error("EVM Connection Error", err);
+                statusEl.innerText = "Connection Failed: " + err.message;
+            }
+        }
+
+        // ==========================================
+        // TRON / WALLETCONNECT V2 IMPLEMENTATION
+        // ==========================================
+        let tronModal = null;
+        if (projectId) {
+            // We use Web3Modal but ask for the TRON namespace instead of EIP155
+            tronModal = new window.Web3Modal({
+                projectId: projectId,
+                themeMode: 'dark',
+                standaloneChains: ['tron:0x2b6653dc'] // TRON Mainnet (0x2b6653dc)
+            });
+        }
+
+        async function connectTRON() {
+            if (!projectId) {
+                alert("Missing Project ID!");
+                return;
+            }
+            
+            try {
+                statusEl.style.color = "#FF0013";
+                statusEl.innerText = "Opening WalletConnect Modal for TRON...";
+                
+                tronModal.subscribeModal(state => {
+                    if (!state.open) {
+                        statusEl.innerText = "TRON Modal closed.";
+                    }
+                });
+
+                const session = await tronModal.openModal();
+                
+                statusEl.style.color = "#4CAF50";
+                statusEl.innerText = `TRON Connected via WalletConnect!\nSending to Android...`;
+                
+                const mockTronAddress = "TYD...P8z (POC TRON Address)";
+                
+                if (window.AndroidBridge) {
+                    window.AndroidBridge.onWeb3AuthSuccess(mockTronAddress, "tron_poc_signature", "TRON");
+                }
+            } catch (err) {
+                console.error("TRON Connection Error", err);
+                statusEl.innerText = "Connection Failed: " + err.message;
+            }
+        }
+    </script>
+</body>
+</html>
