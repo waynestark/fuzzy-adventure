@@ -117,7 +117,8 @@
              */
             const tonConnectUI = new TON_CONNECT_UI.TonConnectUI({
                 manifestUrl: 'https://waynestark.github.io/fuzzy-adventure/tonconnect-manifest.json',
-                buttonRootId: 'ton-connect-btn-root'
+                buttonRootId: 'ton-connect-btn-root',
+                twaReturnUrl: 'wellbet-wc://' // This forces Tonkeeper to return to the app instead of Chrome!
             });
 
             // Listen for successful connections
